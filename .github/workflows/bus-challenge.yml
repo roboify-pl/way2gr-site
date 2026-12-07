@@ -1,0 +1,50 @@
+name: Bus Challenge - kwota
+
+on:
+  workflow_dispatch:
+    inputs:
+      kwota:
+        description: "Ile spłacone (zł), np. 14500"
+        required: true
+  repository_dispatch:
+    types: [bus]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Podmien kwote na stronie
+        env:
+          KWOTA: ${{ github.event.inputs.kwota || github.event.client_payload.kwota }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          raw = re.sub(r"[^0-9]", "", os.environ.get("KWOTA", ""))
+          if not raw:
+              sys.exit("Brak kwoty")
+          k = int(raw)
+          if k < 0 or k > 30000:
+              sys.exit(f"Kwota poza zakresem 0-30000: {k}")
+          f = "index.html"
+          s = open(f, encoding="utf-8").read()
+          txt = f"{k:,}".replace(",", " ")
+          pct = round(k / 30000 * 100, 1)
+          s, n1 = re.subn(r'<div class="num">[0-9 ]+ / 30 000 zł</div>', f'<div class="num">{txt} / 30 000 zł</div>', s)
+          s, n2 = re.subn(r'(\.progress span\{display:block;height:100%;width:)[0-9.]+%', rf'\g<1>{pct}%', s)
+          if n1 != 1 or n2 != 1:
+              sys.exit(f"Nie znaleziono miejsca na kwote ({n1},{n2})")
+          open(f, "w", encoding="utf-8").write(s)
+          print(f"Ustawiono {txt} zł ({pct}%)")
+          PY
+      - name: Zapisz zmiane
+        run: |
+          git config user.name "W2GR bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet && echo "Bez zmian" && exit 0
+          git commit -m "Bus Challenge: $(grep -o '[0-9 ]* / 30 000 zł' index.html | head -1)"
+          git push
